@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Flappy Pronunciation Arcade (Retro Pixel Crane)</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background: #111;
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            max-width: 480px;
+            height: 100vh;
+            max-height: 850px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            background: #70c5ce;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.5);
+            color: white;
+            text-align: center;
+            padding: 15px;
+        }
+
+        .menu-card {
+            background: #3a86c8;
+            border: 4px solid #fff;
+            border-radius: 12px;
+            padding: 20px;
+            width: 90%;
+            max-width: 380px;
+            box-shadow: 0 4px 0px #1a4366;
+        }
+
+        h1 {
+            margin-top: 0;
+            font-size: 22px;
+            text-shadow: 2px 2px #000;
+            color: #f1c40f;
+            line-height: 1.2;
+        }
+
+        p {
+            font-size: 13px;
+            line-height: 1.4;
+            margin: 12px 0;
+        }
+
+        .btn {
+            background: #2ecc71;
+            border: 3px solid #fff;
+            border-radius: 6px;
+            color: white;
+            padding: 12px 24px;
+            font-size: 18px;
+            font-weight: bold;
+            cursor: pointer;
+            box-shadow: 0 4px 0 #27ae60;
+            font-family: inherit;
+            display: inline-block;
+            margin-top: 5px;
+        }
+
+        #feedback-box {
+            position: absolute;
+            bottom: 60px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 90%;
+            max-width: 400px;
+            background: white;
+            border: 3px solid #333;
+            border-radius: 8px;
+            padding: 12px;
+            font-size: 13px;
+            color: #333;
+            box-shadow: 0 4px 0 rgba(0,0,0,0.2);
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+            z-index: 10;
+        }
+
+        .hide {
+            display: none !important;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="gameCanvas" width="480" height="640"></canvas>
+
+    <!-- Start Menu -->
+    <div id="start-menu" class="overlay">
+        <div class="menu-card">
+            <h1>ED-PRONUNCIATION<br>ARCADE</h1>
+            <p style="color: #f1c40f; font-weight: bold; margin: 5px 0;">👾 RETRO PIXEL CRANE MODE 👾</p>
+            <p>Fly through the correct pipe matching the past tense <b>-ed</b> pronunciation ending sound!</p>
+            <button class="btn" onclick="startGame()">START GAME</button>
+        </div>
+    </div>
+
+    <!-- Feedback UI popup -->
+    <div id="feedback-box"></div>
+
+    <!-- Game Over / Victory Menu -->
+    <div id="end-menu" class="overlay hide">
+        <div class="menu-card">
+            <h1 id="end-title">GAME OVER</h1>
+            <p id="end-score">Final Score: 0 / 20</p>
+            <p id="end-evaluation"></p>
+            <button class="btn" onclick="restartGame()">PLAY AGAIN</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    // Audio Generator Engine
+    const AudioEngine = {
+        ctx: null,
+        init() {
+            if (!this.ctx) {
+                this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+        },
+        playFlap() {
+            this.init();
+            let osc = this.ctx.createOscillator();
+            let gain = this.ctx.createGain();
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(140, this.ctx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(240, this.ctx.currentTime + 0.12);
+            gain.gain.setValueAtTime(0.12, this.ctx.currentTime);
+            gain.gain.linearRampToValueAtTime(0.01, this.ctx.currentTime + 0.12);
+            osc.start();
+            osc.stop(this.ctx.currentTime + 0.12);
+        },
+        playCoin() {
+            this.init();
+            let osc = this.ctx.createOscillator();
+            let gain = this.ctx.createGain();
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(587.33, this.ctx.currentTime);
+            osc.frequency.setValueAtTime(880, this.ctx.currentTime + 0.08);
+            gain.gain.setValueAtTime(0.15, this.ctx.currentTime);
+            gain.gain.linearRampToValueAtTime(0.01, this.ctx.currentTime + 0.35);
+            osc.start();
+            osc.stop(this.ctx.currentTime + 0.35);
+        },
+        playHit() {
+            this.init();
+            let bufferSize = this.ctx.sampleRate * 0.3;
+            let buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+            let data = buffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) { data[i] = Math.random() * 2 - 1; }
+            let noise = this.ctx.createBufferSource();
+            noise.buffer = buffer;
+            let filter = this.ctx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(800, this.ctx.currentTime);
+            filter.frequency.exponentialRampToValueAtTime(10, this.ctx.currentTime + 0.3);
+            let gain = this.ctx.createGain();
+            gain.gain.setValueAtTime(0.25, this.ctx.currentTime);
+            gain.gain.linearRampToValueAtTime(0.01, this.ctx.currentTime + 0.3);
+            noise.connect(filter);
+            filter.connect(gain);
+            gain.connect(this.ctx.destination);
+            noise.start();
+            noise.stop(this.ctx.currentTime + 0.3);
+        }
+    };
+
+    const questions = [
+        { word: "walked", correct: "/t/", reason: "Base verb ends in unvoiced sound /k/." },
+        { word: "wanted", correct: "/ɪd/", reason: "Base verb ends in /t/. Extra syllable added." },
+        { word: "played", correct: "/d/", reason: "Vowels are voiced; pairs with /d/." },
+        { word: "dropped", correct: "/t/", reason: "Base verb ends in unvoiced sound /p/." },
+        { word: "needed", correct: "/ɪd/", reason: "Base verb ends in /d/. Extra syllable added." },
+        { word: "called", correct: "/d/", reason: "Base verb ends in voiced consonant /l/." },
+        { word: "washed", correct: "/t/", reason: "Base verb ends in unvoiced /ʃ/ ('sh')." },
+        { word: "cleaned", correct: "/d/", reason: "Base verb ends in voiced consonant /n/." },
+        { word: "laughed", correct: "/t/", reason: "'gh' is pronounced as unvoiced /f/." },
+        { word: "decided", correct: "/ɪd/", reason: "Base verb root ends in /d/ sound." },
+        { word: "watched", correct: "/t/", reason: "Base verb ends in unvoiced /tʃ/ ('ch')." },
+        { word: "lived", correct: "/d/", reason: "Base verb ends in voiced /v/ sound." },
+        { word: "fixed", correct: "/t/", reason: "'x' yields an unvoiced /s/ exit sound." },
+        { word: "shared", correct: "/d/", reason: "Base verb ends in voiced 'r' sound." },
+        { word: "shouted", correct: "/ɪd/", reason: "Base verb ends in /t/ sound." },
+        { word: "kissed", correct: "/t/", reason: "Base verb ends in unvoiced /s/." },
+        { word: "enjoyed", correct: "/d/", reason: "Ends in a voiced vowel diphthong." },
+        { word: "danced", correct: "/t/", reason: "'c' generates an unvoiced /s/ sound here." },
+        { word: "robbed", correct: "/d/", reason: "Base verb ends in voiced consonant /b/." },
+        { word: "visited", correct: "/ɪd/", reason: "Base verb ends in /t/. Extra syllable added." }
+    ];
+
+    let currentQuestionIndex = 0;
+    let score = 0;
+    let gameState = "MENU"; 
+    let feedbackTimer = 0;
+    let bgScroll = 0;
+    let animationTimer = 0;
+
+    const BASE_SPEED = 1.3; // Starts slightly swifter for native gameplay feel
+    const BASE_GRAVITY = 0.23;
+    const BASE_JUMP = -5.3;
+    let currentSpeed = BASE_SPEED;
+
+    // RETRO PIXEL ART MAPPING ENGINE (Built via Matrix Layouts)
+    // Colors: . = Empty, W = White, G = Light Grey, B = Black, R = Red, O = Orange
+    const cranePixelMapWingUp = [
+        "....RRR.................",
+        "...RRRRR................",
+        "..RRRRWWW...............",
+        "..WWWWBBW..OOOOOOOOOO...",
+        "...WWWWWW.OOOOOOOOOOOO..",
+        "....WWWWWW..............",
+        ".....WWWWWWWW...........",
+        "WW....WWWWWWWWWW........",
+        "WWW..WWWWWWWWWWWW.......",
+        "BBWWWWWWWWWWWWGGWW......",
+        ".BBBWWWWWWWWGGGGWW......",
+        "..BBBBWWWWGGGGWW........",
+        "....BBWWGGGGWW..........",
+        "......WGGGGW............",
+        ".......GGWW............."
+    ];
+
+    const cranePixelMapWingDown = [
+        "....RRR.................",
+        "...RRRRR................",
+        "..RRRRWWW...............",
+        "..WWWWBBW..OOOOOOOOOO...",
+        "...WWWWWW.OOOOOOOOOOOO..",
+        "....WWWWWW..............",
+        ".....WWWWWWWW...........",
+        "......WWWWWWWWWW........",
+        ".....WWWWWWWWWWWW.......",
+        "BBWWWWWWWWWWWWGGWW......",
+        ".BBBWWWWWWGGGGWW........",
+        "..BBBBWWGGGGWW..........",
+        "....BBWGGGGW............",
+        "......GGGGW.............",
+        ".....GGWW..............."
+    ];
+
+    const bird = {
+        x: 95,
+        y: 250,
+        radius: 16, 
+        gravity: BASE_GRAVITY,
+        velocity: 0,
+        jump: BASE_JUMP,
+        
+        draw() {
+            ctx.save();
+            ctx.translate(this.x, this.y);
+            
+            let rotation = Math.min(Math.max(this.velocity * 0.05, -0.25), 0.35);
+            ctx.rotate(rotation);
+
+            // Determine active map frame based on wing animation loop
+            let isWingUp = Math.sin(animationTimer * 0.2) > 0;
+            let currentMap = isWingUp ? cranePixelMapWingUp : cranePixelMapWingDown;
+
+            let pixelSize = 2.2; // Renders compact crisp resolution bounding targets
+            let offsetX = -24;   // Centers matrix safely around structural collision midpoints
+            let offsetY = -16;
+
+            for (let r = 0; r < currentMap.length; r++) {
+                for (let c = 0; c < currentMap[r].length; c++) {
+                    let token = currentMap[r][c];
+                    if (token === '.') continue;
+
+                    switch(token) {
+                        case 'W': ctx.fillStyle = "#FFFFFF"; break;
+                        case 'G': ctx.fillStyle = "#BDC3C7"; break;
+                        case 'B': ctx.fillStyle = "#111111"; break;
+                        case 'R': ctx.fillStyle = "#E74C3C"; break; // Red Crown
+                        case 'O': ctx.fillStyle = "#F39C12"; break; // Long Beak
+                    }
+                    
+                    ctx.fillRect(
+                        offsetX + (c * pixelSize), 
+                        offsetY + (r * pixelSize), 
+                        pixelSize + 0.3, // Eliminates grid gaps
+                        pixelSize + 0.3
+                    );
+                }
+            }
+            ctx.restore();
+        },
+        update() {
+            this.velocity += this.gravity;
+            this.y += this.velocity;
+            
+            if (this.y + this.radius > canvas.height - 40) {
+                this.y = canvas.height - 40 - this.radius;
+                handleFailure("The crane touched the ground!");
+            }
+            if (this.y - this.radius < 0) {
+                this.y = this.radius;
+                this.velocity = 0;
+            }
+        },
+        flap() {
+            if (gameState === "PLAYING") {
+                this.velocity = this.jump;
+                AudioEngine.playFlap();
+            }
+        }
+    };
+
+    const pipes = {
+        x: 0,
+        width: 85,
+        gate1: 180, 
+        gate2: 360, 
+        options: [], 
+        
+        resetPosition() {
+            this.x = canvas.width + 20;
+            this.options = ["/t/", "/d/", "/ɪd/"].sort(() => Math.random() - 0.5);
+        },
+        update() {
+            this.x -= currentSpeed;
+            
+            if (this.x < bird.x + bird.radius && this.x + this.width > bird.x - bird.radius) {
+                let chosenAnswer = "";
+                if (bird.y < this.gate1) chosenAnswer = this.options[0];
+                else if (bird.y >= this.gate1 && bird.y < this.gate2) chosenAnswer = this.options[1];
+                else chosenAnswer = this.options[2];
+
+                const q = questions[currentQuestionIndex];
+                if (chosenAnswer === q.correct) {
+                    score++;
+                    AudioEngine.playCoin();
+                    adjustSpeedCurve();
+                    triggerFeedback(true, `Correct! ${q.reason}`);
+                } else {
+                    handleFailure(`Wrong Gate! You hit ${chosenAnswer}. The correct choice was ${q.correct}.`);
+                }
+            }
+        },
+        draw() {
+            const heights = [0, this.gate1, this.gate2, canvas.height - 40];
+            
+            for (let i = 0; i < 3; i++) {
+                let topY = heights[i];
+                let bottomY = heights[i+1];
+                let middleY = topY + (bottomY - topY) / 2;
+
+                ctx.fillStyle = i % 2 === 0 ? "#2ecc71" : "#27ae60";
+                ctx.fillRect(this.x, topY + 4, this.width, (bottomY - topY) - 8);
+                
+                ctx.lineWidth = 3;
+                ctx.strokeStyle = "#000";
+                ctx.strokeRect(this.x, topY + 4, this.width, (bottomY - topY) - 8);
+
+                ctx.fillStyle = "#fff";
+                ctx.font = "bold 26px 'Courier New'";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.shadowColor = "rgba(0,0,0,0.5)";
+                ctx.shadowBlur = 4;
+                ctx.fillText(this.options[i], this.x + this.width / 2, middleY);
+                ctx.shadowBlur = 0; 
+            }
+        }
+    };
+
+    function adjustSpeedCurve() {
+        let speedMultiplier = 1 + Math.floor(score / 4) * 0.15;
+        currentSpeed = BASE_SPEED * speedMultiplier;
+        bird.gravity = BASE_GRAVITY * (1 + Math.floor(score / 4) * 0.08);
+    }
+
+    function drawBackground() {
+        bgScroll = (bgScroll - (currentSpeed * 0.25)) % canvas.width;
+        
+        ctx.fillStyle = "#aed6f1";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.fillStyle = "#fff";
+        for (let i = 0; i < 3; i++) {
+            let cx = (bgScroll * 0.5 + i * 200) % (canvas.width + 100) - 50;
+            ctx.beginPath();
+            ctx.arc(cx, 100, 30, 0, Math.PI * 2);
+            ctx.arc(cx + 25, 90, 35, 0, Math.PI * 2);
+            ctx.arc(cx + 50, 100, 25, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        ctx.fillStyle = "#27ae60";
+        ctx.beginPath();
+        ctx.moveTo(0, canvas.height);
+        for (let x = 0; x <= canvas.width; x += 10) {
+            let y = 520 + Math.sin((x + bgScroll) * 0.01) * 15;
+            ctx.lineTo(x, y);
+        }
+        ctx.lineTo(canvas.width, canvas.height);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = "#d4ac0d";
+        ctx.fillRect(0, canvas.height - 40, canvas.width, 40);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#000";
+        ctx.strokeRect(0, canvas.height - 40, canvas.width, 40);
+    }
+
+    function drawUI() {
+        ctx.fillStyle = "#34495e";
+        ctx.fillRect(10, 10, canvas.width - 20, 75);
+        ctx.strokeStyle = "#fff";
+        ctx.lineWidth = 3;
+        ctx.strokeRect(10, 10, canvas.width - 20, 75);
+
+        ctx.fillStyle = "#fff";
+        ctx.font = "14px 'Courier New'";
+        ctx.textAlign = "left";
+        ctx.fillText(`Word: ${currentQuestionIndex + 1}/20  Score: ${score}`, 25, 32);
+
+        if(currentSpeed > BASE_SPEED) {
+            ctx.fillStyle = "#e74c3c";
+            ctx.font = "bold 12px 'Courier New'";
+            ctx.textAlign = "right";
+            ctx.fillText(`SPEED x${(currentSpeed/BASE_SPEED).toFixed(1)}`, canvas.width - 25, 32);
+        }
+
+        ctx.font = "bold 22px 'Courier New'";
+        ctx.fillStyle = "#f1c40f";
+        ctx.textAlign = "left";
+        ctx.fillText(`Pronounce: ${questions[currentQuestionIndex].word.toUpperCase()}`, 25, 62);
+    }
+
+    function triggerFeedback(isCorrect, text) {
+        gameState = "FEEDBACK";
+        feedbackTimer = 180; 
+        
+        const box = document.getElementById("feedback-box");
+        box.style.opacity = 1;
+        box.style.background = isCorrect ? "#d4edda" : "#f8d7da";
+        box.style.color = isCorrect ? "#155724" : "#721c24";
+        box.innerHTML = `<b>${text}</b><br><span style="font-size:11px; color:#666;">Next question loading...</span>`;
+    }
+
+    function handleFailure(reasonText) {
+        AudioEngine.playHit();
+        const currentQ = questions[currentQuestionIndex];
+        triggerFeedback(false, `Oops! ${reasonText} ${currentQ.reason}`);
+    }
+
+    function advanceQuestion() {
+        document.getElementById("feedback-box").style.opacity = 0;
+        currentQuestionIndex++;
+        
+        if (currentQuestionIndex >= questions.length) {
+            endGame();
+        } else {
+            bird.y = 250;
+            bird.velocity = 0;
+            pipes.resetPosition();
+            gameState = "PLAYING";
+        }
+    }
+
+    function startGame() {
+        document.getElementById("start-menu").classList.add("hide");
+        AudioEngine.init();
+        resetData();
+        gameState = "PLAYING";
+    }
+
+    function endGame() {
+        gameState = "GAMEOVER";
+        document.getElementById("end-menu").classList.remove("hide");
+        document.getElementById("end-score").innerText = `Final Score: ${score} / ${questions.length}`;
+        
+        let evalMessage = "";
+        let pct = (score / questions.length) * 100;
+        if (pct === 100) evalMessage = "Phenomenal! Perfect pronunciation mastery.";
+        else if (pct >= 75) evalMessage = "Great job! Strong grasp of voiced vs unvoiced properties.";
+        else if (pct >= 50) evalMessage = "Passed! Pay close attention to final base-word sounds.";
+        else evalMessage = "Keep learning! Remember: /ɪd/ is only for words ending in T or D.";
+        
+        document.getElementById("end-evaluation").innerText = evalMessage;
+    }
+
+    function restartGame() {
+        document.getElementById("end-menu").classList.add("hide");
+        resetData();
+        gameState = "PLAYING";
+    }
+
+    function resetData() {
+        currentQuestionIndex = 0;
+        score = 0;
+        currentSpeed = BASE_SPEED;
+        bird.gravity = BASE_GRAVITY;
+        bird.y = 250;
+        bird.velocity = 0;
+        pipes.resetPosition();
+        document.getElementById("feedback-box").style.opacity = 0;
+    }
+
+    function updateFrame() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        drawBackground();
+
+        if (gameState === "PLAYING") {
+            animationTimer++;
+            bird.update();
+            pipes.update();
+            
+            pipes.draw();
+            bird.draw();
+            drawUI();
+        } 
+        else if (gameState === "FEEDBACK") {
+            pipes.draw();
+            bird.draw();
+            drawUI();
+
+            feedbackTimer--;
+            if (feedbackTimer <= 0) {
+                advanceQuestion();
+            }
+        } 
+        else {
+            animationTimer++;
+            bird.draw();
+        }
+
+        requestAnimationFrame(updateFrame);
+    }
+
+    window.addEventListener("keydown", (e) => {
+        if (e.code === "Space" || e.code === "ArrowUp") {
+            e.preventDefault();
+            bird.flap();
+        }
+    });
+
+    window.addEventListener("touchstart", (e) => {
+        if (e.target.tagName !== "BUTTON") {
+            e.preventDefault();
+            bird.flap();
+        }
+    }, {passive: false});
+
+    canvas.addEventListener("mousedown", (e) => {
+        bird.flap();
+    });
+
+    pipes.resetPosition();
+    updateFrame();
+</script>
+
+</body>
+</html>
